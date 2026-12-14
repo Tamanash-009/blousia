@@ -11,40 +11,29 @@ import { UserAddress } from "./UserAddress";
 
 export const CartView: React.FC = () => {
   const {
-    cart,
+    cart, socialLinks,
     removeFromCart,
     updateCartQuantity,
     profile,
     applyCouponCode,
     removeCoupon,
     appliedCoupon,
-    placeOrder,
+    addAddress,
     setActiveTab,
     requireAuth,
   } = useApp();
 
-  const [checkoutStep, setCheckoutStep] = useState<"bag" | "address" | "payment" | "success">("bag");
+  const [checkoutStep, setCheckoutStep] = useState<"bag" | "address" | "payment">("bag");
   const [selectedAddress, setSelectedAddress] = useState<Address | null>(
     profile.addresses.find((a) => a.isDefault) || profile.addresses[0] || null
   );
 
   // Address creation state inside checkout
   const [showNewAddressForm, setShowNewAddressForm] = useState(false);
-  const [newFullName, setNewFullName] = useState("");
-  const [newPhone, setNewPhone] = useState("");
-  const [newStreet, setNewStreet] = useState("");
-  const [newCity, setNewCity] = useState("");
-  const [newState, setNewState] = useState("");
-  const [newPostal, setNewPostal] = useState("");
-
-  const [paymentMethod, setPaymentMethod] = useState<"Razorpay" | "UPI" | "COD" | "Wallet" | "WhatsApp">("Razorpay");
-  const [whatsappNumber, setWhatsappNumber] = useState(profile.phone || "");
+  const [notice, setNotice] = useState("");
   const [couponInput, setCouponInput] = useState("");
   const [couponError, setCouponError] = useState("");
   const [couponSuccess, setCouponSuccess] = useState("");
-  const [placedOrder, setPlacedOrder] = useState<any>(null);
-  const [isPaying, setIsPaying] = useState(false);
-
   // Totals calculations
   const subtotal = cart.reduce((acc, item) => acc + item.product.sellingPrice * item.quantity, 0);
   const tax = Math.round(subtotal * 0.12); // 12% luxury IGST apparel tax
@@ -76,279 +65,24 @@ export const CartView: React.FC = () => {
     }
   };
 
-  const [isDetectingLocation, setIsDetectingLocation] = useState(false);
 
-  const detectMyLocationCart = () => {
-    if (!navigator.geolocation) {
-      alert("Geolocation is not supported by your browser.");
-      return;
-    }
-    setIsDetectingLocation(true);
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const { latitude, longitude } = position.coords;
-        try {
-          const response = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`
-          );
-          const data = await response.json();
-          if (data && data.address) {
-            const addr = data.address;
-            const fetchedCity = addr.city || addr.town || addr.village || addr.suburb || "";
-            const fetchedState = addr.state || "";
-            const fetchedPostal = addr.postcode || "";
-            const fetchedRoad = addr.road || addr.suburb || "";
-            
-            setNewStreet(fetchedRoad);
-            setNewCity(fetchedCity);
-            setNewState(fetchedState);
-            setNewPostal(fetchedPostal.replace(/\D/g, "").slice(0, 6));
-          } else {
-            setNewCity("Mumbai");
-            setNewState("Maharashtra");
-            setNewPostal("400001");
-          }
-        } catch (error) {
-          console.error("Geocoding failed, using approximation", error);
-          setNewCity("Mumbai");
-          setNewState("Maharashtra");
-          setNewPostal("400001");
-        } finally {
-          setIsDetectingLocation(false);
-        }
-      },
-      (error) => {
-        console.error("Geolocation error", error);
-        setIsDetectingLocation(false);
-        setNewCity("Mumbai");
-        setNewState("Maharashtra");
-        setNewPostal("400001");
-      }
-    );
-  };
-
-  const handlePincodeChangeCart = async (pin: string) => {
-    const cleanedPin = pin.replace(/\D/g, "").slice(0, 6);
-    setNewPostal(cleanedPin);
-    if (cleanedPin.length === 6) {
-      try {
-        const res = await fetch(`https://api.postalpincode.in/pincode/${cleanedPin}`);
-        const data = await res.json();
-        if (data && data[0] && data[0].Status === "Success" && data[0].PostOffice) {
-          const postOffice = data[0].PostOffice[0];
-          setNewCity(postOffice.District || postOffice.Block || "");
-          setNewState(postOffice.State || "");
-        }
-      } catch (err) {
-        console.error("PIN code details fetch failed", err);
-      }
-    }
-  };
-
-  const handleAddNewAddress = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newFullName && newPhone && newStreet && newCity && newState && newPostal) {
-      const added: Address = {
-        id: `addr-${Date.now()}`,
-        fullName: newFullName,
-        phone: newPhone,
-        streetAddress: newStreet,
-        city: newCity,
-        state: newState,
-        postalCode: newPostal,
-        type: "Home",
-        isDefault: profile.addresses.length === 0,
-      };
-      profile.addresses.push(added); // append directly to user profile array
-      setSelectedAddress(added);
-      setShowNewAddressForm(false);
-      setNewFullName("");
-      setNewPhone("");
-      setNewStreet("");
-      setNewCity("");
-      setNewState("");
-      setNewPostal("");
-    }
-  };
-
-  const formatWhatsAppMessage = (ord: any) => {
-    const itemsText = ord.items.map((item: any) => {
-      return `- *${item.product.name}* (Code: *${item.product.id}*)\n  Qty: ${item.quantity} · Size: ${item.selectedSize} · Hue: ${item.selectedColor}\n  Price: ₹${item.product.sellingPrice}`;
-    }).join("\n\n");
-
-    const messageText = `Hello Blousia® Haute Couture! 🌸\n\nI would like to place an order from your Boutique:\n\n` +
-      `*Order Code*: ${ord.id}\n` +
-      `*Order Date*: ${ord.date}\n\n` +
-      `*CUSTOMER DETAILS*\n` +
-      `*Name*: ${ord.shippingAddress.fullName}\n` +
-      `*Phone*: ${ord.shippingAddress.phone}\n` +
-      `*WhatsApp No*: ${whatsappNumber || ord.shippingAddress.phone}\n\n` +
-      `*SHIPPING ADDRESS*\n` +
-      `${ord.shippingAddress.streetAddress}, ${ord.shippingAddress.city}, ${ord.shippingAddress.state} - ${ord.shippingAddress.postalCode}\n\n` +
-      `*ORDERED SELECTIONS*\n` +
-      `${itemsText}\n\n` +
-      `*BILL DETAILS*\n` +
-      `- Subtotal: ₹${ord.subtotal.toLocaleString()}\n` +
-      `- IGST Luxury Tax (12%): ₹${ord.tax.toLocaleString()}\n` +
-      `- Delivery Courier: ${ord.deliveryFee === 0 ? "FREE" : `₹${ord.deliveryFee}`}\n` +
-      `*Total Payable Amount*: *₹${ord.total.toLocaleString()}*\n\n` +
-      `*Selected Method*: WhatsApp Order Checkout\n\n` +
-      `Please confirm my custom designer order! Thank you.`;
-
-    return messageText;
-  };
-
-  const handlePaymentSubmit = () => {
-    if (!selectedAddress) return;
-    setIsPaying(true);
-
-    // Simulate high-fidelity payment gate (Razorpay/Stripe) loading
-    setTimeout(() => {
-      const ord = placeOrder(selectedAddress, paymentMethod);
-      setPlacedOrder(ord);
-      setIsPaying(false);
-      setCheckoutStep("success");
-
-      if (paymentMethod === "WhatsApp") {
-        const text = formatWhatsAppMessage(ord);
-        const encoded = encodeURIComponent(text);
-        const whatsappUrl = `https://wa.me/918509112927?text=${encoded}`;
-        try {
-          window.open(whatsappUrl, "_blank");
-        } catch (e) {
-          console.warn("Popup blocked, fallback available on UI screen.", e);
-        }
-      }
-    }, 1500);
-  };
-
-  if (checkoutStep === "success" && placedOrder) {
-    return (
-      <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6 lg:px-8 text-center animate-fadeIn">
-        <div className="flex justify-center text-gold-500">
-          <CheckCircle size={64} className="animate-bounce" />
-        </div>
-        <h2 className="mt-6 font-serif text-3xl font-bold text-gray-900 dark:text-white">
-          Order Dispatched for Tailoring!
-        </h2>
-        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-          Your order ID <span className="font-mono font-bold text-gray-900 dark:text-white">{placedOrder.id}</span> has been securely placed. Our master designers are reviewing details.
-        </p>
-
-        {placedOrder.paymentMethod === "WhatsApp" && (
-          <div className="mt-6 rounded-2xl border border-green-200 bg-green-50/20 p-5 dark:border-green-500/30 dark:bg-green-950/10 text-center">
-            <h4 className="text-xs font-bold text-green-700 dark:text-green-400 uppercase tracking-wider flex items-center justify-center gap-1.5">
-              📲 Fast-track WhatsApp Dispatch
-            </h4>
-            <p className="mt-2 text-xs text-gray-600 dark:text-gray-400 max-w-md mx-auto leading-relaxed">
-              We have generated your custom order! Please click the button below to send the details (Unique code, items, and shipping address) directly to our WhatsApp Boutique desk to verify your custom stitching requirements.
-            </p>
-            <a
-              href={`https://wa.me/918509112927?text=${encodeURIComponent(formatWhatsAppMessage(placedOrder))}`}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-green-600 px-5 py-2.5 text-xs font-semibold text-white shadow-md hover:bg-green-700 transition-colors"
-            >
-              Send WhatsApp Confirmation
-            </a>
-          </div>
-        )}
-
-        {/* Invoice Generator Panel */}
-        <div className="mt-8 rounded-3xl border border-gold-100 bg-gold-50/10 p-6 text-left dark:border-slate-800 dark:bg-slate-900/20">
-          <div className="flex justify-between items-center border-b border-gray-100 pb-4 dark:border-slate-900">
-            <div>
-              <h3 className="font-serif text-lg font-bold text-gold-600 uppercase">Blousia Boutique</h3>
-              <p className="text-[10px] text-gray-400">GSTIN: 27AABCB8876F1Z2</p>
-            </div>
-            <div className="text-right">
-              <span className="rounded bg-emerald-100 px-2.5 py-0.5 text-[9px] font-bold text-emerald-600 uppercase dark:bg-emerald-950/40">
-                {placedOrder.isPaid ? "Payment Secured" : "COD Pending"}
-              </span>
-              <p className="mt-1 font-mono text-[10px] text-gray-500">Date: {placedOrder.date}</p>
-            </div>
-          </div>
-
-          <div className="mt-4 text-xs text-gray-600 dark:text-gray-300 space-y-1">
-            <p className="font-semibold text-gray-900 dark:text-white">Shipping Destination:</p>
-            <p>{placedOrder.shippingAddress.fullName} ({placedOrder.shippingAddress.phone})</p>
-            <p>{placedOrder.shippingAddress.streetAddress}, {placedOrder.shippingAddress.city}, {placedOrder.shippingAddress.state} - {placedOrder.shippingAddress.postalCode}</p>
-          </div>
-
-          <div className="mt-6">
-            <table className="w-full text-left text-xs text-gray-500 dark:text-gray-400">
-              <thead>
-                <tr className="border-b border-gray-100 font-bold dark:border-slate-900">
-                  <th className="pb-2">Bespoke Item</th>
-                  <th className="pb-2 text-center">Qty</th>
-                  <th className="pb-2 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {placedOrder.items.map((item: any, i: number) => (
-                  <tr key={i} className="border-b border-gray-50 dark:border-slate-900/50">
-                    <td className="py-2.5 text-gray-900 dark:text-gray-100">
-                      <p className="font-semibold">{item.product.name}</p>
-                      <p className="text-[10px] text-gray-400">Size: {item.selectedSize} | Color: {item.selectedColor}</p>
-                    </td>
-                    <td className="py-2.5 text-center font-mono">{item.quantity}</td>
-                    <td className="py-2.5 text-right font-mono">₹{(item.product.sellingPrice * item.quantity).toLocaleString()}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="mt-6 border-t border-gray-100 pt-4 dark:border-slate-900 text-xs space-y-1.5 font-mono">
-            <div className="flex justify-between text-gray-500">
-              <span>Boutique Subtotal:</span>
-              <span>₹{placedOrder.subtotal.toLocaleString()}</span>
-            </div>
-            {placedOrder.couponDiscount > 0 && (
-              <div className="flex justify-between text-rose-600">
-                <span>Coupon Off:</span>
-                <span>-₹{placedOrder.couponDiscount.toLocaleString()}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-gray-500">
-              <span>IGST apparel Tax (12%):</span>
-              <span>₹{placedOrder.tax.toLocaleString()}</span>
-            </div>
-            <div className="flex justify-between text-gray-500">
-              <span>Delivery Courier fee:</span>
-              <span>{placedOrder.deliveryFee === 0 ? "FREE" : `₹${placedOrder.deliveryFee}`}</span>
-            </div>
-            <div className="flex justify-between font-bold text-gray-900 dark:text-white pt-2 border-t border-dashed border-gray-200">
-              <span>Total Paid:</span>
-              <span>₹{placedOrder.total.toLocaleString()}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Invoice Actions */}
-        <div className="mt-8 flex justify-center gap-3">
-          <button
-            onClick={() => window.print()}
-            className="rounded-xl border border-gray-200 bg-white px-5 py-3 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50 flex items-center gap-2"
-          >
-            <Printer size={15} /> Print Shipping Invoice
-          </button>
-          <button
-            onClick={() => setActiveTab("account")}
-            className="rounded-xl bg-gold-400 px-6 py-3 text-xs font-semibold text-white transition-colors hover:bg-gold-500"
-          >
-            Track Tailoring Timeline
-          </button>
-        </div>
-      </div>
-    );
+  const draft = selectedAddress ? [
+    "Hello Blousia! Could you confirm these pieces and the tailoring date?",
+    ...cart.map(({product,quantity,selectedSize,selectedColor}) =>
+      [product.name, product.id, selectedSize, selectedColor, "×" + quantity].join(" · ")),
+    "Estimate: ₹" + finalTotal.toLocaleString("en-IN"),
+    "Please confirm stock, the final price and payment options."
+  ].join("\n") : "";
+  async function copyDraft() {
+    try { await navigator.clipboard.writeText(draft); setNotice("Enquiry copied"); }
+    catch { setNotice("Select and copy the message above."); }
   }
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       
       {/* Checkout Progress Tracker */}
-      <div className="mb-8 flex items-center justify-center gap-3 sm:gap-6 text-xs sm:text-sm">
+      <div className="mb-8 flex items-center justify-center gap-2 sm:gap-6 text-xs sm:text-sm">
         <button
           onClick={() => setCheckoutStep("bag")}
           className={`font-semibold transition-all ${checkoutStep === "bag" ? "text-gold-500 underline" : "text-gray-400"}`}
@@ -357,15 +91,15 @@ export const CartView: React.FC = () => {
         </button>
         <ChevronRight size={14} className="text-gray-300" />
         <button
-          onClick={() => cart.length > 0 && setCheckoutStep("address")}
+          onClick={() => cart.length > 0 && requireAuth(() => setCheckoutStep("address"))}
           disabled={cart.length === 0}
           className={`font-semibold transition-all ${checkoutStep === "address" ? "text-gold-500 underline" : "text-gray-400"}`}
         >
-          02. Fitment Address
+          02. Delivery
         </button>
         <ChevronRight size={14} className="text-gray-300" />
         <span className={`font-semibold ${checkoutStep === "payment" ? "text-gold-500 underline" : "text-gray-400"}`}>
-          03. Secured Payment
+          03. Review
         </span>
       </div>
 
@@ -461,7 +195,7 @@ export const CartView: React.FC = () => {
                         type: newAddr.type as "Home" | "Work" | "Other",
                         isDefault: profile.addresses.length === 0,
                       };
-                      profile.addresses.push(added); // append directly to user profile array
+                      addAddress(added);
                       setSelectedAddress(added);
                       setShowNewAddressForm(false);
                     }}
@@ -507,106 +241,35 @@ export const CartView: React.FC = () => {
                     disabled={!selectedAddress}
                     className="rounded-xl bg-gray-900 px-5 py-2.5 text-xs font-semibold text-white hover:bg-gray-800 disabled:opacity-50"
                   >
-                    Proceed to Payment
+                    Review enquiry
                   </button>
                 </div>
               </div>
             )}
 
-            {/* STEP 3: Secure Payment Gate */}
-            {checkoutStep === "payment" && (
-              <div className="rounded-3xl border border-gray-100 bg-white p-6 dark:border-slate-900 dark:bg-slate-900/30">
-                <h3 className="font-serif text-lg font-bold text-gray-900 dark:text-white">Secure checkout</h3>
-                
-                <div className="mt-6 grid grid-cols-3 gap-3">
-                  <button
-                    onClick={() => setPaymentMethod("Razorpay")}
-                    className={`flex flex-col items-center justify-center p-3 rounded-2xl border transition-all ${
-                      paymentMethod === "Razorpay"
-                        ? "border-gold-400 bg-gold-50/10 dark:border-gold-500"
-                        : "border-gray-100 hover:border-gray-200"
-                    }`}
-                  >
-                    <CreditCard size={20} className="text-gold-500" />
-                    <span className="mt-1.5 text-xs font-semibold">Razorpay / Card</span>
-                    <span className="text-[9px] text-gray-400">Card validation</span>
-                  </button>
-
-                  <button
-                    onClick={() => setPaymentMethod("WhatsApp")}
-                    className={`flex flex-col items-center justify-center p-3 rounded-2xl border transition-all ${
-                      paymentMethod === "WhatsApp"
-                        ? "border-green-400 bg-green-50/10 dark:border-green-500"
-                        : "border-gray-100 hover:border-gray-200"
-                    }`}
-                  >
-                    <MessageSquare size={20} className="text-green-500" />
-                    <span className="mt-1.5 text-xs font-semibold text-green-700 dark:text-green-400">WhatsApp Dispatch</span>
-                    <span className="text-[9px] text-gray-400">Direct fast checkout</span>
-                  </button>
-
-                  <button
-                    onClick={() => setPaymentMethod("Wallet")}
-                    disabled={profile.walletBalance < finalTotal}
-                    className={`flex flex-col items-center justify-center p-3 rounded-2xl border transition-all ${
-                      paymentMethod === "Wallet"
-                        ? "border-gold-400 bg-gold-50/10 dark:border-gold-500"
-                        : "border-gray-100 hover:border-gray-200 disabled:opacity-50"
-                    }`}
-                  >
-                    <ShieldCheck size={20} className="text-emerald-500" />
-                    <span className="mt-1.5 text-xs font-semibold">Blousia Wallet</span>
-                    <span className="text-[9px] text-gray-400">Bal: ₹{profile.walletBalance.toLocaleString()}</span>
-                  </button>
+            {checkoutStep === "payment" && selectedAddress && (
+              <section aria-label="Review enquiry" className="overflow-hidden rounded-3xl border border-[#cdad82]/50 bg-[#fffaf2] text-[#391e29] shadow-sm">
+                <div className="relative overflow-hidden bg-[#401c31] p-6 text-[#fff6e4] sm:p-9">
+                  <div aria-hidden="true" className="absolute -right-16 -top-24 h-56 w-56 rounded-full border border-[#e5bb88]/40 ring-[16px] ring-[#e5bb88]/10" />
+                  <p className="text-xs uppercase tracking-[.24em] text-[#f5cf98]">Blousia · Atelier</p>
+                  <h2 className="mt-3 font-serif text-3xl sm:text-4xl">Your fitting enquiry</h2>
+                  <p className="mt-3 max-w-md text-sm leading-relaxed">The boutique will confirm availability, measurements and timing before you pay.</p>
                 </div>
-
-                {paymentMethod === "WhatsApp" && (
-                  <div className="mt-5 rounded-2xl border border-dashed border-green-200 bg-green-50/10 p-4 space-y-3">
-                    <span className="block text-xs font-bold text-green-700 dark:text-green-400">WhatsApp Fast Checkout</span>
-                    <div className="space-y-2 text-xs">
-                      <p className="text-gray-500">Provide your active WhatsApp contact number. We will use this to synchronize custom size modifications directly with our tailors.</p>
-                      <input
-                        type="text"
-                        required
-                        value={whatsappNumber}
-                        onChange={(e) => setWhatsappNumber(e.target.value.replace(/\D/g, ""))}
-                        placeholder="E.g. 9876543210"
-                        className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs text-gray-900 focus:outline-none focus:border-green-300 dark:border-slate-850 dark:bg-slate-950 dark:text-gray-100"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="mt-8 rounded-2xl bg-gray-50 p-4 dark:bg-slate-950 text-xs text-gray-500 leading-relaxed border border-gray-100">
-                  <p className="font-semibold text-gray-900 dark:text-white flex items-center gap-1.5">
-                    <ShieldCheck size={14} className="text-emerald-500" /> Secure Encryption Standards (OWASP)
-                  </p>
-                  <p className="mt-1">
-                    Your transactions are routed through 256-bit SSL encrypted channels. No credit card or CVV details are persisted on our servers.
-                  </p>
+                <div className="p-5 sm:p-8">
+                  {cart.map(({product,selectedSize,selectedColor,quantity},i) =>
+                    <div className="flex items-center gap-4 border-b border-[#ddc6aa] py-3" key={i}>
+                      <img className="h-16 w-14 rounded-lg object-cover" src={product.images[0]} alt=""/>
+                      <div className="min-w-0 flex-1"><strong className="font-serif text-lg">{product.name}</strong><p className="text-sm">{selectedColor} · {selectedSize} × {quantity}</p></div>
+                      <span>₹{(product.sellingPrice * quantity).toLocaleString("en-IN")}</span>
+                    </div>)}
+                  <div className="my-5 flex items-center justify-between"><span>Estimated total</span><strong className="font-serif text-2xl">₹{finalTotal.toLocaleString("en-IN")}</strong></div>
+                  <details className="text-sm"><summary className="cursor-pointer py-2 font-semibold">Preview WhatsApp message</summary><p className="whitespace-pre-wrap break-words py-3">{draft}</p></details>
+                  <p className="my-4 text-sm">Copy this enquiry, then paste it into the boutique chat. Your address stays private. Your bag stays here.</p>
+                  {/^https:\/\/wa\.me\/\d{7,15}(?:\?|$)/.test(socialLinks.whatsapp) && <a className="block rounded-xl bg-[#401c31] p-4 text-center font-semibold text-white transition hover:bg-[#68314d]" href={socialLinks.whatsapp.split("?")[0]} target="_blank" rel="noreferrer">Open boutique chat ↗</a>}
+                  <div className="mt-3 flex justify-between text-sm font-medium"><button className="py-3" onClick={()=>{setNotice("");setCheckoutStep("address")}}>← Edit delivery</button><button className="py-3" onClick={copyDraft}>Copy enquiry</button></div>
+                  <div role="status" className="text-sm">{notice}</div>
                 </div>
-
-                <div className="mt-6 flex justify-between">
-                  <button onClick={() => setCheckoutStep("address")} className="rounded-xl border border-gray-200 px-4 py-2 text-xs text-gray-500 hover:bg-gray-50">
-                    Back to Address
-                  </button>
-                  <button
-                    onClick={handlePaymentSubmit}
-                    disabled={isPaying}
-                    className={`rounded-xl px-5 py-3 text-xs font-semibold text-white shadow-md flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      paymentMethod === "WhatsApp"
-                        ? "bg-green-600 hover:bg-green-700"
-                        : "bg-gold-500 hover:bg-gold-600"
-                    }`}
-                  >
-                    {isPaying
-                      ? "Securing transaction..."
-                      : paymentMethod === "WhatsApp"
-                      ? `Dispatch via WhatsApp · ₹${finalTotal.toLocaleString()}`
-                      : `Pay ₹${finalTotal.toLocaleString()}`}
-                  </button>
-                </div>
-              </div>
+              </section>
             )}
 
           </div>
@@ -655,7 +318,7 @@ export const CartView: React.FC = () => {
 
             {/* Bill breakdown summary */}
             <div className="rounded-3xl border border-gray-100 bg-white p-6 dark:border-slate-900 dark:bg-slate-900/30">
-              <h3 className="font-serif text-base font-bold text-gray-900 dark:text-white">Order Summary</h3>
+              <h3 className="font-serif text-base font-bold text-gray-900 dark:text-white">Your estimate</h3>
               
               <div className="mt-4 divide-y divide-gray-100 text-xs space-y-3 font-mono dark:divide-slate-900">
                 <div className="flex justify-between text-gray-500 pt-3 first:pt-0">
@@ -681,7 +344,7 @@ export const CartView: React.FC = () => {
                 </div>
 
                 <div className="flex justify-between font-bold text-gray-900 dark:text-white pt-3 text-sm border-t border-dashed border-gray-200">
-                  <span>Payable Total:</span>
+                  <span>Estimated total</span>
                   <span>₹{finalTotal.toLocaleString()}</span>
                 </div>
               </div>
@@ -691,7 +354,7 @@ export const CartView: React.FC = () => {
                   onClick={() => requireAuth(() => setCheckoutStep("address"))}
                   className="w-full mt-6 rounded-xl bg-gold-400 py-3 text-xs font-semibold text-white transition-colors hover:bg-gold-500 text-center block shadow-sm"
                 >
-                  Configure Fitment Address
+                  Choose delivery area
                 </button>
               )}
             </div>
